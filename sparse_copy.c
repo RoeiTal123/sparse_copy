@@ -2,6 +2,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <stdlib.h>
 
 static size_t str_len(const char *s)
 {
@@ -39,6 +40,51 @@ static int write_all_line(int fd, const char *buf, size_t len)
     }
 
     return 0;
+}
+
+static int copy_filtered_chunk(int in_fd, int out_fd, char *buf, size_t buf_cap)
+{
+    size_t total_read = 0;
+
+    while (total_read < buf_cap)
+    {
+        ssize_t n = read(in_fd, buf + total_read, buf_cap - total_read);
+        if (n < 0)
+        {
+            return -1; // read error
+        }
+        if (n == 0)
+        {
+            break; // EOF (nothing/empty left to read)
+        }
+        total_read += (size_t)n;
+    }
+
+    // Filter out 0x00 (NUL) and 0x30 ('0') in-place
+    size_t kept = 0;
+    for (size_t i = 0; i < total_read; i++)
+    {
+        unsigned char c = (unsigned char)buf[i];
+        if (c == 0x00 || c == 0x30)
+        {
+            continue;
+        }
+        buf[kept++] = (char)c;
+    }
+
+    // Write only the surviving bytes
+    size_t off = 0;
+    while (off < kept)
+    {
+        ssize_t w = write(out_fd, buf + off, kept - off);
+        if (w < 0)
+        {
+            return -1; // write error
+        }
+        off += (size_t)w;
+    }
+
+    return (total_read == 0) ? 0 : 1; // 0 = EOF, 1 = processed a chunk
 }
 
 int main(int argc, char *argv[])
@@ -141,10 +187,14 @@ int main(int argc, char *argv[])
 
     if (!overwrite)
     {
+        const char msg[] = "copying rejected, ending process\n";
+        write(STDERR_FILENO, msg, sizeof(msg) - 1);
         free(buf);
         close(in_fd);
         return 0;
     }
+    const char msg[] = "copying approved, continuing process\n";
+    write(STDERR_FILENO, msg, sizeof(msg) - 1);
 
     int out_fd = open(argv[2], O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (out_fd < 0)
