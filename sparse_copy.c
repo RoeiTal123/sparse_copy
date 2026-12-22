@@ -3,44 +3,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <stdlib.h>
-
-static size_t str_len(const char *s)
-{
-    size_t len = 0;
-    while (s[len] != '\0')
-    {
-        len++;
-    }
-    return len;
-}
-
-static int write_all_line(int fd, const char *buf, size_t len)
-{
-    size_t written = 0;
-    while (written < len)
-    {
-        ssize_t n = write(fd, buf + written, len - written);
-        if (n < 0)
-        {
-            return -1;
-        }
-        written += (size_t)n;
-    }
-
-    const char nl = '\n';
-    written = 0;
-    while (written < 1)
-    {
-        ssize_t n = write(fd, &nl + written, 1 - written);
-        if (n < 0)
-        {
-            return -1;
-        }
-        written += (size_t)n;
-    }
-
-    return 0;
-}
+#include <errno.h>
 
 static int copy_filtered_chunk(int in_fd, int out_fd, char *buf, size_t buf_cap)
 {
@@ -95,6 +58,12 @@ int main(int argc, char *argv[])
         write(STDERR_FILENO, msg, sizeof(msg) - 1);
         return 1;
     }
+    if (argc > 4)
+    {
+        const char msg[] = "too many variables\n";
+        write(STDERR_FILENO, msg, sizeof(msg) - 1);
+        return 1;
+    }
     int buffer = 4096;
     if (argc == 4)
     {
@@ -130,7 +99,7 @@ int main(int argc, char *argv[])
         buffer = parsed;
     }
 
-    if (buffer < 64 | buffer > 1048576)
+    if (buffer < 64 || buffer > 1048576)
     { // smaller than 4^3 or bigger than 4^10
         const char msg[] = "buffer out of range\n";
         write(STDERR_FILENO, msg, sizeof(msg) - 1);
@@ -238,33 +207,19 @@ int main(int argc, char *argv[])
 
     for (;;)
     {
-        ssize_t n = read(in_fd, buf, (size_t)buffer);
-        if (n < 0)
+        int status = copy_filtered_chunk(in_fd, out_fd, buf, (size_t)buffer);
+        if (status < 0)
         {
-            const char msg[] = "read error\n";
+            const char msg[] = "copy error\n";
             write(STDERR_FILENO, msg, sizeof(msg) - 1);
             free(buf);
             close(out_fd);
             close(in_fd);
             return 1;
         }
-        if (n == 0)
-            break;
-
-        ssize_t off = 0;
-        while (off < n)
+        if (status == 0)
         {
-            ssize_t w = write(out_fd, buf + off, (size_t)(n - off));
-            if (w < 0)
-            {
-                const char msg[] = "write error\n";
-                write(STDERR_FILENO, msg, sizeof(msg) - 1);
-                free(buf);
-                close(out_fd);
-                close(in_fd);
-                return 1;
-            }
-            off += w;
+            break;
         }
     }
 
