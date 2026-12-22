@@ -98,9 +98,38 @@ int main(int argc, char *argv[])
     int buffer = 4096;
     if (argc == 4)
     {
-        buffer = strtol(argv[3], NULL, 10);
+        const char *s = argv[3];
+
+        if (s[0] < '1' || s[0] > '9')
+        {
+            const char msg[] = "invalid buffer size\n";
+            write(STDERR_FILENO, msg, sizeof(msg) - 1);
+            return 1;
+        }
+
+        for (size_t i = 1; s[i] != '\0'; i++)
+        {
+            if (s[i] < '0' || s[i] > '9')
+            {
+                const char msg[] = "invalid buffer size\n";
+                write(STDERR_FILENO, msg, sizeof(msg) - 1);
+                return 1;
+            }
+        }
+
+        errno = 0;
+        char *end = NULL;
+        long parsed = strtol(s, &end, 10);
+        if (errno == ERANGE || *end != '\0' || parsed < 64 || parsed > 1048576)
+        {
+            const char msg[] = "buffer out of range\n";
+            write(STDERR_FILENO, msg, sizeof(msg) - 1);
+            return 1;
+        }
+
+        buffer = parsed;
     }
-    
+
     if (buffer < 64 | buffer > 1048576)
     { // smaller than 4^3 or bigger than 4^10
         const char msg[] = "buffer out of range\n";
@@ -157,7 +186,8 @@ int main(int argc, char *argv[])
         const char msg1[] = "Destination File ";
         const char msg3[] = " already exists. Copying will overwrite its contents: Do you want to continue? (y/n)\n";
         size_t dst_len = 0;
-        while (argv[2][dst_len] != '\0') dst_len++;
+        while (argv[2][dst_len] != '\0')
+            dst_len++;
 
         for (;;)
         {
@@ -218,7 +248,8 @@ int main(int argc, char *argv[])
             close(in_fd);
             return 1;
         }
-        if (n == 0) break;
+        if (n == 0)
+            break;
 
         ssize_t off = 0;
         while (off < n)
